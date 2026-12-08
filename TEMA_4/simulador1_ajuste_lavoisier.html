@@ -59,7 +59,7 @@
             <optgroup label="Actividades (P&aacute;gina 3)">
                 <option value="2">a) Mn + O2 &rarr; Mn2O3</option>
                 <option value="3">b) KClO3 &rarr; KCl + O2</option>
-                <option value="4">c) SO2 &rarr; O2 + SO3</option>
+                <option value="4">c) SO2 + O2 &rarr; SO3</option>
                 <option value="5">d) CH3-CH3 + O2 &rarr; CO2 + H2O</option>
                 <option value="6">e) CO2 + H2O &rarr; CH3OH + O2</option>
                 <option value="7">f) H3PO4 + Ca(OH)2 &rarr; Ca3(PO4)2 + H2O</option>
@@ -210,7 +210,7 @@
             // Actividades a - i
             { reactants: [makeTerm('Mn', 4), makeTerm('O2', 3)], products: [makeTerm('Mn2O3', 2)] }, // a)
             { reactants: [makeTerm('KClO3', 2)], products: [makeTerm('KCl', 2), makeTerm('O2', 3)] }, // b)
-            { reactants: [makeTerm('SO2', 2)], products: [makeTerm('O2', 1), makeTerm('SO3', 2)] }, // c)
+            { reactants: [makeTerm('SO2', 2), makeTerm('O2', 1)], products: [makeTerm('SO3', 2)] }, // c)
             { reactants: [makeTerm('C2H6', 2), makeTerm('O2', 7)], products: [makeTerm('CO2', 4), makeTerm('H2O', 6)] }, // d)
             { reactants: [makeTerm('CO2', 2), makeTerm('H2O', 4)], products: [makeTerm('CH3OH', 2), makeTerm('O2', 3)] }, // e)
             { reactants: [makeTerm('H3PO4', 2), makeTerm('CaOH2', 3)], products: [makeTerm('Ca3PO42', 1), makeTerm('H2O', 6)] }, // f)
