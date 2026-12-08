@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador 3D: Termoquímica y Enlaces (4º ESO)</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #0f172a; color: #f8fafc; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        #ui-panel {
+            position: absolute; top: 15px; left: 15px; width: 350px;
+            background: rgba(30, 41, 59, 0.92); backdrop-filter: blur(8px);
+            border: 1px solid #334155; border-radius: 12px; padding: 18px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        h1 { font-size: 1.15rem; margin: 0 0 8px 0; color: #38bdf8; }
+        select {
+            width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #475569;
+            background: #1e293b; color: #fff; font-size: 0.88rem; margin-bottom: 12px;
+        }
+        input[type=range] { width: 100%; accent-color: #f59e0b; cursor: pointer; margin: 8px 0; }
+        .stage-badge {
+            display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 0.78rem;
+            font-weight: bold; margin-bottom: 8px;
+        }
+        .energy-box { background: #0f172a; padding: 10px; border-radius: 8px; font-size: 0.83rem; line-height: 1.5; border: 1px solid #334155; }
+        #chart-box {
+            position: absolute; bottom: 15px; right: 15px; width: 320px; height: 210px;
+            background: rgba(15, 23, 42, 0.92); border: 1px solid #334155; border-radius: 12px; padding: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="ui-panel">
+        <h1>4. Termoquímica y Enlaces</h1>
+        <select id="rx-select">
+            <option value="exo">Exotérmica: CH₄ + 2 O₂ → CO₂ + 2 H₂O (Q &lt; 0)</option>
+            <option value="endo">Endotérmica: 2 H₂O → 2 H₂ + O₂ (Q &gt; 0)</option>
+        </select>
+        <div style="display:flex; justify-content:space-between; font-size:0.85rem;">
+            <span><b>Coordenada de reacción:</b></span>
+            <span id="coord-val">0% (Reactivos)</span>
+        </div>
+        <input type="range" id="coord-slider" min="0" max="100" value="0">
+        <div id="stage-badge" class="stage-badge" style="background:#1e3a8a; color:#93c5fd;">Estado Inicial: Reactivos estables</div>
+        <div id="energy-info" class="energy-box"></div>
+    </div>
+
+    <div id="chart-box">
+        <canvas id="energy-canvas" width="300" height="190"></canvas>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 2, 11);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight.position.set(5, 8, 6);
+        scene.add(dirLight);
+
+        // Background thermal aura sphere
+        const auraMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(5.5, 32, 32),
+            new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.08, side: THREE.BackSide })
+        );
+        scene.add(auraMesh);
+
+        const atomGroup = new THREE.Group();
+        const bondGroup = new THREE.Group();
+        scene.add(atomGroup, bondGroup);
+
+        const MATS = {
+            C: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3 }),
+            H: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }),
+            O: new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3 })
+        };
+
+        // Atom definitions for reactions
+        const SCENARIOS = {
+            exo: {
+                title: "Combustión del Metano (CH₄ + 2 O₂ → CO₂ + 2 H₂O)",
+                eReact: -1748, ePeak: 890, eProd: -2638, qVal: -890,
+                atoms: [
+                    { el: 'C', r: 0.42, p0: [-2.5, 0, 0], pMid: [-0.8, 0.5, 0], p1: [-2.5, 0, 0] },
+                    { el: 'H', r: 0.24, p0: [-3.2, 0.6, 0.5], pMid: [-1.8, 1.4, 0.8], p1: [1.5, 1.2, 0.4] },
+                    { el: 'H', r: 0.24, p0: [-1.8, 0.6, 0.5], pMid: [0.2, 1.5, 0.7], p1: [2.5, 1.2, 0.4] },
+                    { el: 'H', r: 0.24, p0: [-3.2, -0.6, -0.5], pMid: [-1.7, -1.3, -0.8], p1: [1.5, -1.2, -0.4] },
+                    { el: 'H', r: 0.24, p0: [-1.8, -0.6, -0.5], pMid: [0.3, -1.4, -0.7], p1: [2.5, -1.2, -0.4] },
+                    { el: 'O', r: 0.34, p0: [1.5, 1.0, 0], pMid: [1.2, 0.8, -0.6], p1: [-3.3, 0, 0] },
+                    { el: 'O', r: 0.34, p0: [2.3, 1.0, 0], pMid: [2.5, 1.2, 0.4], p1: [-1.7, 0, 0] },
+                    { el: 'O', r: 0.34, p0: [1.5, -1.0, 0], pMid: [1.1, -0.9, 0.6], p1: [2.0, 1.5, 0] },
+                    { el: 'O', r: 0.34, p0: [2.3, -1.0, 0], pMid: [2.4, -1.3, -0.4], p1: [2.0, -1.5, 0] }
+                ],
+                bondsInit: [[0,1],[0,2],[0,3],[0,4],[5,6],[7,8]],
+                bondsFinal: [[0,5],[0,6],[7,1],[7,2],[8,3],[8,4]]
+            },
+            endo: {
+                title: "Electrólisis del Agua (2 H₂O → 2 H₂ + O₂)",
+                eReact: -1852, ePeak: 0, eProd: -1366, qVal: +486,
+                atoms: [
+                    { el: 'O', r: 0.36, p0: [-2.0, 0.3, 0], pMid: [-0.8, 0.8, 0.4], p1: [2.0, 0.35, 0] },
+                    { el: 'H', r: 0.25, p0: [-2.6, -0.3, 0.3], pMid: [-2.2, -1.1, 0.6], p1: [-2.4, 1.1, 0] },
+                    { el: 'H', r: 0.25, p0: [-1.4, -0.3, -0.3], pMid: [-0.9, -1.3, -0.5], p1: [-1.8, 1.1, 0] },
+                    { el: 'O', r: 0.36, p0: [2.0, 0.3, 0], pMid: [0.8, 0.8, -0.4], p1: [2.0, -0.35, 0] },
+                    { el: 'H', r: 0.25, p0: [1.4, -0.3, 0.3], pMid: [0.9, -1.3, 0.5], p1: [-2.4, -1.1, 0] },
+                    { el: 'H', r: 0.25, p0: [2.6, -0.3, -0.3], pMid: [2.2, -1.1, -0.6], p1: [-1.8, -1.1, 0] }
+                ],
+                bondsInit: [[0,1],[0,2],[3,4],[3,5]],
+                bondsFinal: [[1,2],[4,5],[0,3]]
+            }
+        };
+
+        let currentType = 'exo';
+        let atomMeshes = [];
+
+        function buildAtoms() {
+            while(atomGroup.children.length > 0) atomGroup.remove(atomGroup.children[0]);
+            atomMeshes = [];
+            const sc = SCENARIOS[currentType];
+            sc.atoms.forEach(a => {
+                const m = new THREE.Mesh(new THREE.SphereGeometry(a.r, 20, 20), MATS[a.el]);
+                atomGroup.add(m);
+                atomMeshes.push(m);
+            });
+        }
+
+        function drawBonds(pairs, opacity, colorHex) {
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: opacity });
+            pairs.forEach(([i, j]) => {
+                const pA = atomMeshes[i].position;
+                const pB = atomMeshes[j].position;
+                const dist = pA.distanceTo(pB);
+                if (dist > 0.01) {
+                    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, dist, 8), mat);
+                    cyl.position.copy(pA).add(pB).multiplyScalar(0.5);
+                    cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pB.clone().sub(pA).normalize());
+                    bondGroup.add(cyl);
+                }
+            });
+        }
+
+        function drawChart(t) {
+            const canvas = document.getElementById('energy-canvas');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Axes
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(35, 15); ctx.lineTo(35, 165); ctx.lineTo(285, 165);
+            ctx.stroke();
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '11px sans-serif';
+            ctx.fillText('Energía', 8, 22);
+            ctx.fillText('Coordenada de reacción', 130, 182);
+
+            const isExo = currentType === 'exo';
+            const yR = isExo ? 85 : 130;
+            const yP = isExo ? 140 : 75;
+            const yPeak = 32;
+
+            // Curve
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(45, yR);
+            ctx.lineTo(95, yR);
+            ctx.bezierCurveTo(130, yR, 135, yPeak, 165, yPeak);
+            ctx.bezierCurveTo(195, yPeak, 200, yP, 235, yP);
+            ctx.lineTo(275, yP);
+            ctx.stroke();
+
+            // Labels
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillText('Reactivos', 48, yR - 8);
+            ctx.fillText('Productos', 225, yP - 8);
+
+            // Q arrow
+            ctx.strokeStyle = isExo ? '#10b981' : '#f59e0b';
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(95, yR); ctx.lineTo(235, yR);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = isExo ? '#34d399' : '#fbbf24';
+            ctx.fillText(isExo ? 'Q < 0 (Desprende calor)' : 'Q > 0 (Absorbe calor)', 115, isExo ? 118 : 108);
+
+            // Current marker
+            let curX = 45 + t * 230;
+            let curY;
+            if (t < 0.22) curY = yR;
+            else if (t < 0.5) {
+                const u = (t - 0.22) / 0.28;
+                curY = yR + (yPeak - yR) * Math.sin(u * Math.PI / 2);
+            } else if (t < 0.82) {
+                const u = (t - 0.5) / 0.32;
+                curY = yPeak + (yP - yPeak) * (1 - Math.cos(u * Math.PI / 2));
+            } else curY = yP;
+
+            ctx.fillStyle = '#f43f5e';
+            ctx.beginPath();
+            ctx.arc(curX, curY, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function updateSim() {
+            const val = parseInt(document.getElementById('coord-slider').value);
+            const t = val / 100;
+            const sc = SCENARIOS[currentType];
+
+            document.getElementById('coord-val').textContent = `${val}%`;
+            while(bondGroup.children.length > 0) bondGroup.remove(bondGroup.children[0]);
+
+            sc.atoms.forEach((a, idx) => {
+                const v0 = new THREE.Vector3(...a.p0);
+                const vMid = new THREE.Vector3(...a.pMid);
+                const v1 = new THREE.Vector3(...a.p1);
+                if (t <= 0.5) {
+                    atomMeshes[idx].position.lerpVectors(v0, vMid, t * 2);
+                } else {
+                    atomMeshes[idx].position.lerpVectors(vMid, v1, (t - 0.5) * 2);
+                }
+            });
+
+            const badge = document.getElementById('stage-badge');
+            const info = document.getElementById('energy-info');
+
+            if (t < 0.45) {
+                drawBonds(sc.bondsInit, 1 - t * 2, 0x94a3b8);
+                badge.style.background = '#78350f'; badge.style.color = '#fcd34d';
+                badge.textContent = 'Fase 1: Ruptura de enlaces (Absorbe energía)';
+                auraMesh.material.color.setHex(0x3b82f6);
+                auraMesh.material.opacity = 0.08 + t * 0.2;
+            } else if (t <= 0.55) {
+                badge.style.background = '#7f1d1d'; badge.style.color = '#fca5a5';
+                badge.textContent = 'Estado de transición: Átomos libres activados';
+                auraMesh.material.color.setHex(0xf59e0b);
+                auraMesh.material.opacity = 0.25;
+            } else {
+                drawBonds(sc.bondsFinal, (t - 0.5) * 2, 0x34d399);
+                badge.style.background = '#064e3b'; badge.style.color = '#6ee7b7';
+                badge.textContent = 'Fase 2: Formación de nuevos enlaces (Libera energía)';
+                auraMesh.material.color.setHex(currentType === 'exo' ? 0xef4444 : 0x06b6d4);
+                auraMesh.material.opacity = 0.1 + (t - 0.5) * 0.35;
+            }
+
+            info.innerHTML = `
+                <b>Balance energético (Q = E<sub>prod</sub> - E<sub>reac</sub>):</b><br>
+                • Energía enlace reactivos: <b>${sc.eReact} kJ/mol</b><br>
+                • Energía enlace productos: <b>${sc.eProd} kJ/mol</b><br>
+                • Balance neto: <b style="color:${sc.qVal < 0 ? '#34d399' : '#fbbf24'}">${sc.qVal > 0 ? '+' : ''}${sc.qVal} kJ/mol (${sc.qVal < 0 ? 'Exotérmica' : 'Endotérmica'})</b>
+            `;
+
+            drawChart(t);
+        }
+
+        document.getElementById('rx-select').onchange = (e) => {
+            currentType = e.target.value;
+            document.getElementById('coord-slider').value = 0;
+            buildAtoms();
+            updateSim();
+        };
+
+        document.getElementById('coord-slider').oninput = updateSim;
+
+        buildAtoms();
+        updateSim();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            atomGroup.rotation.y += 0.004;
+            bondGroup.rotation.y = atomGroup.rotation.y;
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>

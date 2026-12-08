@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador 3D: Gases Ideales y Presiones Parciales (4º ESO)</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #0f172a; color: #f8fafc; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        #ui-panel {
+            position: absolute; top: 15px; left: 15px; width: 340px;
+            background: rgba(30, 41, 59, 0.92); backdrop-filter: blur(8px);
+            border: 1px solid #334155; border-radius: 12px; padding: 18px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        h1 { font-size: 1.15rem; margin: 0 0 8px 0; color: #38bdf8; }
+        .slider-group { margin-bottom: 12px; }
+        .slider-label { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; }
+        input[type=range] { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+        .readout {
+            background: #0f172a; border: 1px solid #334155; border-radius: 8px;
+            padding: 12px; margin-top: 10px;
+        }
+        .readout-row { display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 5px; }
+        .total-p { font-size: 1.1rem; font-weight: bold; color: #34d399; border-top: 1px solid #334155; padding-top: 6px; margin-top: 6px; }
+        button {
+            width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #475569;
+            background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; margin-top: 8px;
+        }
+        button:hover { background: #1d4ed8; }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="ui-panel">
+        <h1>3. Ley de los Gases Ideales</h1>
+        <div class="slider-group">
+            <div class="slider-label"><span>Oxígeno (O₂) [32 g/mol]</span><span id="val-o2">5.0 g (0.156 mol)</span></div>
+            <input type="range" id="mass-o2" min="0" max="20" step="0.5" value="5">
+        </div>
+        <div class="slider-group">
+            <div class="slider-label"><span>Nitrógeno (N₂) [28 g/mol]</span><span id="val-n2">5.0 g (0.179 mol)</span></div>
+            <input type="range" id="mass-n2" min="0" max="20" step="0.5" value="5">
+        </div>
+        <div class="slider-group">
+            <div class="slider-label"><span>Volumen recipiente (V)</span><span id="val-v">5.0 L</span></div>
+            <input type="range" id="vol-slider" min="2" max="25" step="0.2" value="5">
+        </div>
+        <div class="slider-group">
+            <div class="slider-label"><span>Temperatura (T)</span><span id="val-t">300 K (27 °C)</span></div>
+            <input type="range" id="temp-slider" min="200" max="500" step="1" value="300">
+        </div>
+        <button id="btn-cn">Fijar Condiciones Normales (1 mol, 0 °C, 22.4 L)</button>
+        <div class="readout">
+            <div class="readout-row"><span style="color:#f87171;">● Presión parcial O₂:</span><span id="p-o2">0.768 atm</span></div>
+            <div class="readout-row"><span style="color:#60a5fa;">● Presión parcial N₂:</span><span id="p-n2">0.881 atm</span></div>
+            <div class="readout-row total-p"><span>Presión Total (p·V = n·R·T):</span><span id="p-tot">1.649 atm</span></div>
+        </div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const R = 0.082;
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 3, 12);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight.position.set(5, 10, 7);
+        scene.add(dirLight);
+
+        // Cylinder container
+        const radius = 2.2;
+        const maxHeight = 7.0;
+        const baseY = -3.0;
+
+        const basePlate = new THREE.Mesh(
+            new THREE.CylinderGeometry(radius + 0.2, radius + 0.3, 0.3, 32),
+            new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.2 })
+        );
+        basePlate.position.y = baseY - 0.15;
+        scene.add(basePlate);
+
+        const glassMat = new THREE.MeshPhysicalMaterial({
+            color: 0x94a3b8, transparent: true, opacity: 0.18, roughness: 0.1, side: THREE.DoubleSide
+        });
+        const cylinderWall = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, maxHeight, 32, 1, true), glassMat);
+        cylinderWall.position.y = baseY + maxHeight / 2;
+        scene.add(cylinderWall);
+
+        // Movable Piston
+        const piston = new THREE.Mesh(
+            new THREE.CylinderGeometry(radius - 0.03, radius - 0.03, 0.35, 32),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.6, roughness: 0.2 })
+        );
+        const pistonRod = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.15, 0.15, 4.0, 16),
+            new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.8 })
+        );
+        pistonRod.position.y = 2.0;
+        piston.add(pistonRod);
+        scene.add(piston);
+
+        // Heater element at bottom
+        const heater = new THREE.Mesh(
+            new THREE.TorusGeometry(1.4, 0.12, 12, 32),
+            new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.4 })
+        );
+        heater.rotation.x = Math.PI / 2;
+        heater.position.y = baseY + 0.05;
+        scene.add(heater);
+
+        const gasParticles = [];
+
+        function createDiatomic(color) {
+            const g = new THREE.Group();
+            const mat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.25 });
+            const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), mat);
+            const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), mat);
+            s1.position.x = -0.11; s2.position.x = 0.11;
+            g.add(s1, s2);
+            return g;
+        }
+
+        function syncParticles(countO2, countN2, currentHeight) {
+            while(gasParticles.length > 0) scene.remove(gasParticles.pop().mesh);
+            const addBatch = (count, color) => {
+                for(let i = 0; i < count; i++) {
+                    const m = createDiatomic(color);
+                    const angle = Math.random() * Math.PI * 2;
+                    const r = Math.random() * (radius - 0.4);
+                    m.position.set(Math.cos(angle)*r, baseY + 0.3 + Math.random()*(currentHeight - 0.6), Math.sin(angle)*r);
+                    const dir = new THREE.Vector3(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5).normalize();
+                    scene.add(m);
+                    gasParticles.push({ mesh: m, dir });
+                }
+            };
+            addBatch(countO2, 0xef4444);
+            addBatch(countN2, 0x3b82f6);
+        }
+
+        const elMassO2 = document.getElementById('mass-o2');
+        const elMassN2 = document.getElementById('mass-n2');
+        const elVol = document.getElementById('vol-slider');
+        const elTemp = document.getElementById('temp-slider');
+
+        let currentChamberHeight = 2.0;
+        let speedFactor = 0.05;
+
+        function updatePhysics(rebuildMols = true) {
+            const mO2 = parseFloat(elMassO2.value);
+            const mN2 = parseFloat(elMassN2.value);
+            const V = parseFloat(elVol.value);
+            const T = parseFloat(elTemp.value);
+
+            const nO2 = mO2 / 32.0;
+            const nN2 = mN2 / 28.0;
+
+            const pO2 = (nO2 * R * T) / V;
+            const pN2 = (nN2 * R * T) / V;
+            const pTot = pO2 + pN2;
+
+            document.getElementById('val-o2').textContent = `${mO2.toFixed(1)} g (${nO2.toFixed(3)} mol)`;
+            document.getElementById('val-n2').textContent = `${mN2.toFixed(1)} g (${nN2.toFixed(3)} mol)`;
+            document.getElementById('val-v').textContent = `${V.toFixed(1)} L`;
+            document.getElementById('val-t').textContent = `${T} K (${(T - 273).toFixed(0)} °C)`;
+
+            document.getElementById('p-o2').textContent = `${pO2.toFixed(3)} atm`;
+            document.getElementById('p-n2').textContent = `${pN2.toFixed(3)} atm`;
+            document.getElementById('p-tot').textContent = `${pTot.toFixed(3)} atm`;
+
+            currentChamberHeight = (V / 25.0) * (maxHeight - 0.5) + 0.5;
+            piston.position.y = baseY + currentChamberHeight + 0.175;
+
+            speedFactor = 0.02 + ((T - 200) / 300) * 0.09;
+            heater.material.emissiveIntensity = ((T - 200) / 300) * 1.5;
+
+            if (rebuildMols) {
+                const visO2 = Math.round(nO2 * 60);
+                const visN2 = Math.round(nN2 * 60);
+                syncParticles(visO2, visN2, currentChamberHeight);
+            }
+        }
+
+        elMassO2.oninput = () => updatePhysics(true);
+        elMassN2.oninput = () => updatePhysics(true);
+        elVol.oninput = () => updatePhysics(false);
+        elTemp.oninput = () => updatePhysics(false);
+
+        document.getElementById('btn-cn').onclick = () => {
+            elMassO2.value = 32; // 1 mol O2
+            elMassN2.value = 0;
+            elVol.value = 22.4;
+            elTemp.value = 273;
+            updatePhysics(true);
+        };
+
+        updatePhysics(true);
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const topY = baseY + currentChamberHeight - 0.18;
+            const botY = baseY + 0.18;
+            const maxR = radius - 0.25;
+
+            gasParticles.forEach(p => {
+                p.mesh.position.addScaledVector(p.dir, speedFactor);
+                p.mesh.rotation.x += 0.04;
+                p.mesh.rotation.y += 0.04;
+
+                if (p.mesh.position.y > topY) { p.mesh.position.y = topY; p.dir.y = -Math.abs(p.dir.y); }
+                if (p.mesh.position.y < botY) { p.mesh.position.y = botY; p.dir.y = Math.abs(p.dir.y); }
+
+                const rSq = p.mesh.position.x * p.mesh.position.x + p.mesh.position.z * p.mesh.position.z;
+                if (rSq > maxR * maxR) {
+                    const norm = new THREE.Vector3(p.mesh.position.x, 0, p.mesh.position.z).normalize();
+                    p.mesh.position.x = norm.x * maxR;
+                    p.mesh.position.z = norm.z * maxR;
+                    p.dir.reflect(norm);
+                }
+            });
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>

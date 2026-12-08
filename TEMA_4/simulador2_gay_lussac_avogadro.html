@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador 3D: Gay-Lussac y Avogadro (4º ESO)</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #0f172a; color: #f8fafc; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        #ui-panel {
+            position: absolute; top: 15px; left: 15px; width: 340px;
+            background: rgba(30, 41, 59, 0.92); backdrop-filter: blur(8px);
+            border: 1px solid #334155; border-radius: 12px; padding: 18px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        h1 { font-size: 1.15rem; margin: 0 0 8px 0; color: #38bdf8; }
+        p { font-size: 0.84rem; color: #cbd5e1; margin: 0 0 12px 0; line-height: 1.4; }
+        .mode-group { display: flex; gap: 8px; margin-bottom: 12px; }
+        button {
+            flex: 1; padding: 9px 10px; border-radius: 6px; border: 1px solid #475569;
+            background: #1e293b; color: #fff; font-size: 0.85rem; cursor: pointer; font-weight: 600;
+            transition: all 0.2s;
+        }
+        button.active { background: #2563eb; border-color: #60a5fa; }
+        .action-btn { width: 100%; background: #10b981; border: none; margin-top: 4px; font-size: 0.95rem; }
+        .action-btn:hover { background: #059669; }
+        .reset-btn { width: 100%; background: #475569; border: none; margin-top: 8px; }
+        .info-card {
+            margin-top: 12px; padding: 10px; border-radius: 8px; background: #0f172a;
+            border-left: 4px solid #38bdf8; font-size: 0.83rem; line-height: 1.45;
+        }
+        .err-card { border-left-color: #ef4444; color: #fca5a5; }
+        .ok-card { border-left-color: #10b981; color: #6ee7b7; }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="ui-panel">
+        <h1>2. Gay-Lussac y Avogadro</h1>
+        <p>Síntesis del amoníaco a P y T constantes:<br><b>1 V Nitrógeno + 3 V Hidrógeno → 2 V Amoníaco</b></p>
+        <div class="mode-group">
+            <button id="btn-dalton">Modelo Dalton<br><small>(Átomos simples)</small></button>
+            <button id="btn-avogadro" class="active">Hipótesis Avogadro<br><small>(Moléculas diatómicas)</small></button>
+        </div>
+        <button id="btn-react" class="action-btn">▶ Iniciar Reacción Química</button>
+        <button id="btn-reset" class="reset-btn">↺ Reiniciar Volúmenes</button>
+        <div id="explanation" class="info-card">
+            <b>Hipótesis de Avogadro (1811):</b> Cada cubo unidad contiene el mismo número de partículas (ej. 4 moléculas). Como N₂ y H₂ son diatómicos, al recombinarse forman 8 moléculas de NH₃ que ocupan exactamente <b>2 volúmenes</b>.
+        </div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 4.5, 13.5);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+        dirLight.position.set(6, 10, 8);
+        scene.add(dirLight);
+
+        let mode = 'avogadro'; // 'dalton' or 'avogadro'
+        let state = 'initial'; // 'initial', 'reacting', 'final'
+        let animProgress = 0;
+        const particles = [];
+        const boxesGroup = new THREE.Group();
+        scene.add(boxesGroup);
+
+        function createUnitCube(x, y, z, color) {
+            const geom = new THREE.BoxGeometry(2.2, 2.2, 2.2);
+            const edges = new THREE.EdgesGeometry(geom);
+            const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: color }));
+            const mesh = new THREE.Mesh(geom, new THREE.MeshPhysicalMaterial({
+                color: color, transparent: true, opacity: 0.12, roughness: 0.1, side: THREE.DoubleSide
+            }));
+            const group = new THREE.Group();
+            group.add(line);
+            group.add(mesh);
+            group.position.set(x, y, z);
+            boxesGroup.add(group);
+            return group;
+        }
+
+        function createParticleMesh(type) {
+            const g = new THREE.Group();
+            const matN = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.3 });
+            const matH = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
+
+            if (type === 'N') {
+                g.add(new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 16), matN));
+            } else if (type === 'H') {
+                g.add(new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), matH));
+            } else if (type === 'N2') {
+                const a1 = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), matN);
+                const a2 = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), matN);
+                a1.position.x = -0.2; a2.position.x = 0.2;
+                g.add(a1, a2);
+            } else if (type === 'H2') {
+                const a1 = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 16), matH);
+                const a2 = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 16), matH);
+                a1.position.x = -0.14; a2.position.x = 0.14;
+                g.add(a1, a2);
+            } else if (type === 'NH3') {
+                const n = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), matN);
+                n.position.y = 0.1;
+                const h1 = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), matH);
+                const h2 = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), matH);
+                const h3 = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), matH);
+                h1.position.set(-0.22, -0.12, 0.15);
+                h2.position.set(0.22, -0.12, 0.15);
+                h3.position.set(0, -0.12, -0.24);
+                g.add(n, h1, h2, h3);
+            }
+            return g;
+        }
+
+        function setupScene() {
+            while(boxesGroup.children.length > 0) boxesGroup.remove(boxesGroup.children[0]);
+            particles.forEach(p => scene.remove(p.mesh));
+            particles.length = 0;
+            state = 'initial';
+            animProgress = 0;
+
+            // Left side: 1 V Nitrogen + 3 V Hydrogen
+            createUnitCube(-5.5, 0, 0, 0x3b82f6); // 1V N
+            createUnitCube(-2.8, 2.4, 0, 0x94a3b8); // 1V H
+            createUnitCube(-2.8, 0, 0, 0x94a3b8);   // 1V H
+            createUnitCube(-2.8, -2.4, 0, 0x94a3b8);// 1V H
+
+            // Right side: 2 V Ammonia containers
+            createUnitCube(3.5, 1.2, 0, 0x10b981);
+            createUnitCube(3.5, -1.2, 0, 0x10b981);
+
+            const offsets = [[-0.4,-0.4,-0.4], [0.4,0.4,0.4], [-0.4,0.4,0.4], [0.4,-0.4,-0.4]];
+
+            if (mode === 'avogadro') {
+                // 4 N2 in (-5.5, 0, 0)
+                offsets.forEach((off, i) => {
+                    const m = createParticleMesh('N2');
+                    const start = new THREE.Vector3(-5.5 + off[0], off[1], off[2]);
+                    m.position.copy(start);
+                    scene.add(m);
+                    particles.push({ mesh: m, start, target: new THREE.Vector3(0, 0, 0), vel: new THREE.Vector3((Math.random()-0.5)*0.02, (Math.random()-0.5)*0.02, (Math.random()-0.5)*0.02), role: 'reactant' });
+                });
+                // 12 H2 in 3 cubes
+                const hCenters = [[-2.8, 2.4, 0], [-2.8, 0, 0], [-2.8, -2.4, 0]];
+                hCenters.forEach(c => {
+                    offsets.forEach(off => {
+                        const m = createParticleMesh('H2');
+                        const start = new THREE.Vector3(c[0] + off[0], c[1] + off[1], c[2] + off[2]);
+                        m.position.copy(start);
+                        scene.add(m);
+                        particles.push({ mesh: m, start, target: new THREE.Vector3(0, 0, 0), vel: new THREE.Vector3((Math.random()-0.5)*0.03, (Math.random()-0.5)*0.03, (Math.random()-0.5)*0.03), role: 'reactant' });
+                    });
+                });
+            } else {
+                // Dalton: 4 N atoms and 12 H atoms -> only makes 4 NH3 (1 volume instead of 2!)
+                offsets.forEach(off => {
+                    const m = createParticleMesh('N');
+                    const start = new THREE.Vector3(-5.5 + off[0], off[1], off[2]);
+                    m.position.copy(start);
+                    scene.add(m);
+                    particles.push({ mesh: m, start, target: new THREE.Vector3(0, 0, 0), vel: new THREE.Vector3((Math.random()-0.5)*0.02, (Math.random()-0.5)*0.02, (Math.random()-0.5)*0.02), role: 'reactant' });
+                });
+                const hCenters = [[-2.8, 2.4, 0], [-2.8, 0, 0], [-2.8, -2.4, 0]];
+                hCenters.forEach(c => {
+                    offsets.forEach(off => {
+                        const m = createParticleMesh('H');
+                        const start = new THREE.Vector3(c[0] + off[0], c[1] + off[1], c[2] + off[2]);
+                        m.position.copy(start);
+                        scene.add(m);
+                        particles.push({ mesh: m, start, target: new THREE.Vector3(0, 0, 0), vel: new THREE.Vector3((Math.random()-0.5)*0.03, (Math.random()-0.5)*0.03, (Math.random()-0.5)*0.03), role: 'reactant' });
+                    });
+                });
+            }
+        }
+
+        function spawnProducts() {
+            particles.forEach(p => scene.remove(p.mesh));
+            particles.length = 0;
+            const offsets = [[-0.4,-0.4,-0.4], [0.4,0.4,0.4], [-0.4,0.4,0.4], [0.4,-0.4,-0.4]];
+
+            if (mode === 'avogadro') {
+                // 8 NH3 molecules filling BOTH product cubes (2 volumes)
+                const pCenters = [[3.5, 1.2, 0], [3.5, -1.2, 0]];
+                pCenters.forEach(c => {
+                    offsets.forEach(off => {
+                        const m = createParticleMesh('NH3');
+                        const pos = new THREE.Vector3(c[0] + off[0], c[1] + off[1], c[2] + off[2]);
+                        m.position.copy(pos);
+                        scene.add(m);
+                        particles.push({ mesh: m, start: pos, vel: new THREE.Vector3((Math.random()-0.5)*0.02, (Math.random()-0.5)*0.02, (Math.random()-0.5)*0.02), role: 'product' });
+                    });
+                });
+            } else {
+                // Dalton: only 4 NH3 molecules -> leaves 2nd volume EMPTY!
+                offsets.forEach(off => {
+                    const m = createParticleMesh('NH3');
+                    const pos = new THREE.Vector3(3.5 + off[0], 1.2 + off[1], off[2]);
+                    m.position.copy(pos);
+                    scene.add(m);
+                    particles.push({ mesh: m, start: pos, vel: new THREE.Vector3((Math.random()-0.5)*0.02, (Math.random()-0.5)*0.02, (Math.random()-0.5)*0.02), role: 'product' });
+                });
+            }
+        }
+
+        document.getElementById('btn-dalton').onclick = () => {
+            mode = 'dalton';
+            document.getElementById('btn-dalton').classList.add('active');
+            document.getElementById('btn-avogadro').classList.remove('active');
+            const exp = document.getElementById('explanation');
+            exp.className = 'info-card err-card';
+            exp.innerHTML = '<b>Modelo de Dalton (1808):</b> Asumía átomos individuales (N y H). Al combinar 4 átomos de N con 12 de H, solo se obtienen 4 moléculas de NH₃ (<b>1 volumen</b>). ¡Faltan átomos para llenar el segundo volumen experimental!';
+            setupScene();
+        };
+
+        document.getElementById('btn-avogadro').onclick = () => {
+            mode = 'avogadro';
+            document.getElementById('btn-avogadro').classList.add('active');
+            document.getElementById('btn-dalton').classList.remove('active');
+            const exp = document.getElementById('explanation');
+            exp.className = 'info-card ok-card';
+            exp.innerHTML = '<b>Hipótesis de Avogadro (1811):</b> Al ser moléculas diatómicas (N₂ y H₂), 4 moléculas de N₂ y 12 de H₂ producen 8 moléculas de NH₃, llenando por completo los <b>2 volúmenes</b> observados por Gay-Lussac.';
+            setupScene();
+        };
+
+        document.getElementById('btn-react').onclick = () => {
+            if (state === 'initial') { state = 'reacting'; animProgress = 0; }
+        };
+        document.getElementById('btn-reset').onclick = setupScene;
+
+        setupScene();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (state === 'reacting') {
+                animProgress += 0.025;
+                particles.forEach(p => {
+                    p.mesh.position.lerp(new THREE.Vector3(0, 0, 0), 0.08);
+                    p.mesh.rotation.x += 0.15;
+                    p.mesh.rotation.y += 0.15;
+                });
+                if (animProgress >= 1) {
+                    state = 'final';
+                    spawnProducts();
+                }
+            } else {
+                particles.forEach(p => {
+                    p.mesh.position.add(p.vel);
+                    if (p.mesh.position.distanceTo(p.start) > 0.55) p.vel.negate();
+                    p.mesh.rotation.y += 0.015;
+                });
+            }
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>

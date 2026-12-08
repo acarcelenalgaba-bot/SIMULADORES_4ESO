@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador 3D: Ajuste y Ley de Lavoisier (4 ESO)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #0f172a; color: #f8fafc; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; cursor: grab; }
+        #canvas-container:active { cursor: grabbing; }
+        #ui-panel {
+            position: absolute; top: 15px; left: 15px; width: 355px; max-height: 92vh; overflow-y: auto;
+            background: rgba(30, 41, 59, 0.92); backdrop-filter: blur(8px);
+            border: 1px solid #334155; border-radius: 12px; padding: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5); z-index: 10;
+        }
+        h1 { font-size: 1.1rem; margin: 0 0 6px 0; color: #38bdf8; }
+        p { font-size: 0.82rem; color: #cbd5e1; margin: 0 0 10px 0; line-height: 1.35; }
+        select {
+            width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #475569;
+            background: #1e293b; color: #fff; font-size: 0.85rem; margin-bottom: 10px; cursor: pointer;
+        }
+        .coeff-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; background: #0f172a; padding: 5px 10px; border-radius: 6px; font-size: 0.9rem; }
+        .coeff-controls { display: flex; align-items: center; gap: 8px; }
+        .btn-mini { width: 26px; height: 26px; padding: 0; margin: 0; font-weight: bold; background: #3b82f6; border: none; border-radius: 4px; color: white; cursor: pointer; font-size: 1rem; }
+        .btn-mini:hover { background: #2563eb; }
+        .btn-auto {
+            width: 100%; padding: 8px; margin-top: 6px; border-radius: 6px; border: 1px solid #475569;
+            background: #334155; color: #e2e8f0; font-size: 0.82rem; font-weight: bold; cursor: pointer;
+        }
+        .btn-auto:hover { background: #475569; }
+        .status-box {
+            margin-top: 10px; padding: 9px; border-radius: 8px; text-align: center;
+            font-weight: bold; font-size: 0.86rem; transition: all 0.3s;
+        }
+        .balanced { background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #34d399; }
+        .unbalanced { background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #f87171; }
+        .atom-table { width: 100%; font-size: 0.78rem; border-collapse: collapse; margin-top: 8px; }
+        .atom-table th, .atom-table td { padding: 3px; text-align: center; border-bottom: 1px solid #334155; }
+        #legend {
+            position: absolute; bottom: 15px; right: 15px; background: rgba(30, 41, 59, 0.88);
+            padding: 10px 14px; border-radius: 8px; font-size: 0.76rem; border: 1px solid #334155; z-index: 10;
+            max-width: 440px; line-height: 1.5;
+        }
+        .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="ui-panel">
+        <h1>1. Ajuste y Ley de Lavoisier</h1>
+        <p>Selecciona una reacci&oacute;n y ajusta los coeficientes estequiom&eacute;tricos.</p>
+        <select id="reaction-select">
+            <optgroup label="Ejemplos iniciales">
+                <option value="0">Ej. 1: Fe + O2 &rarr; Fe2O3</option>
+                <option value="1">Ej. 2: C3H8 + O2 &rarr; CO2 + H2O</option>
+            </optgroup>
+            <optgroup label="Actividades (P&aacute;gina 3)">
+                <option value="2">a) Mn + O2 &rarr; Mn2O3</option>
+                <option value="3">b) KClO3 &rarr; KCl + O2</option>
+                <option value="4">c) SO2 &rarr; O2 + SO3</option>
+                <option value="5">d) CH3-CH3 + O2 &rarr; CO2 + H2O</option>
+                <option value="6">e) CO2 + H2O &rarr; CH3OH + O2</option>
+                <option value="7">f) H3PO4 + Ca(OH)2 &rarr; Ca3(PO4)2 + H2O</option>
+                <option value="8">g) Fe + S &rarr; Fe2S3</option>
+                <option value="9">h) N2 + H2 &rarr; NH3</option>
+                <option value="10">i) H2O2 &rarr; H2O + O2</option>
+            </optgroup>
+        </select>
+        <div id="controls-container"></div>
+        <button id="btn-auto" class="btn-auto">Comprobar ajuste correcto</button>
+        <table class="atom-table">
+            <thead><tr><th>Elemento</th><th>Reactivos</th><th>Productos</th></tr></thead>
+            <tbody id="atom-counts"></tbody>
+        </table>
+        <div id="status-box" class="status-box unbalanced">Desequilibrada</div>
+    </div>
+    <div id="legend">
+        <div>
+            <span class="dot" style="background:#ef4444;"></span>O (16 u) &nbsp;
+            <span class="dot" style="background:#f8fafc;"></span>H (1 u) &nbsp;
+            <span class="dot" style="background:#334155; border:1px solid #94a3b8;"></span>C (12 u) &nbsp;
+            <span class="dot" style="background:#3b82f6;"></span>N (14 u) &nbsp;
+            <span class="dot" style="background:#eab308;"></span>S (32 u)
+        </div>
+        <div style="margin-top:3px;">
+            <span class="dot" style="background:#d97706;"></span>Fe (56 u) &nbsp;
+            <span class="dot" style="background:#a855f7;"></span>Mn (55 u) &nbsp;
+            <span class="dot" style="background:#ec4899;"></span>K (39 u) &nbsp;
+            <span class="dot" style="background:#22c55e;"></span>Cl (35.5 u) &nbsp;
+            <span class="dot" style="background:#f97316;"></span>P (31 u) &nbsp;
+            <span class="dot" style="background:#06b6d4;"></span>Ca (40 u)
+        </div>
+        <div style="margin-top:5px; color:#94a3b8;">Arrastra para rotar 3D &middot; Rueda para zoom</div>
+    </div>
+
+    <script>
+        var ATOM_DATA = {
+            Fe: { color: 0xd97706, radius: 0.34, mass: 55.85 },
+            Mn: { color: 0xa855f7, radius: 0.34, mass: 54.94 },
+            O:  { color: 0xef4444, radius: 0.24, mass: 16.00 },
+            C:  { color: 0x334155, radius: 0.28, mass: 12.01 },
+            H:  { color: 0xf8fafc, radius: 0.17, mass: 1.01 },
+            N:  { color: 0x3b82f6, radius: 0.27, mass: 14.01 },
+            S:  { color: 0xeab308, radius: 0.31, mass: 32.06 },
+            K:  { color: 0xec4899, radius: 0.36, mass: 39.10 },
+            Cl: { color: 0x22c55e, radius: 0.30, mass: 35.45 },
+            P:  { color: 0xf97316, radius: 0.31, mass: 30.97 },
+            Ca: { color: 0x06b6d4, radius: 0.36, mass: 40.08 }
+        };
+
+        // Especies moleculares reutilizables
+        var SPECIES = {
+            Fe: { formula: "Fe", plain: "Fe", atoms: { Fe: 1 }, structure: [{ el: 'Fe', pos: [0,0,0] }], bonds: [] },
+            Mn: { formula: "Mn", plain: "Mn", atoms: { Mn: 1 }, structure: [{ el: 'Mn', pos: [0,0,0] }], bonds: [] },
+            S:  { formula: "S", plain: "S", atoms: { S: 1 }, structure: [{ el: 'S', pos: [0,0,0] }], bonds: [] },
+            O2: { formula: "O<sub>2</sub>", plain: "O₂", atoms: { O: 2 }, structure: [{ el: 'O', pos: [-0.21,0,0] }, { el: 'O', pos: [0.21,0,0] }], bonds: [[0,1]] },
+            N2: { formula: "N<sub>2</sub>", plain: "N₂", atoms: { N: 2 }, structure: [{ el: 'N', pos: [-0.21,0,0] }, { el: 'N', pos: [0.21,0,0] }], bonds: [[0,1]] },
+            H2: { formula: "H<sub>2</sub>", plain: "H₂", atoms: { H: 2 }, structure: [{ el: 'H', pos: [-0.15,0,0] }, { el: 'H', pos: [0.15,0,0] }], bonds: [[0,1]] },
+            H2O: { formula: "H<sub>2</sub>O", plain: "H₂O", atoms: { H: 2, O: 1 }, structure: [
+                { el: 'O', pos: [0,0.08,0] }, { el: 'H', pos: [-0.24,-0.16,0] }, { el: 'H', pos: [0.24,-0.16,0] }
+            ], bonds: [[0,1],[0,2]] },
+            H2O2: { formula: "H<sub>2</sub>O<sub>2</sub>", plain: "H₂O₂", atoms: { H: 2, O: 2 }, structure: [
+                { el: 'O', pos: [-0.18,0,0] }, { el: 'O', pos: [0.18,0,0] },
+                { el: 'H', pos: [-0.34,0.22,0.12] }, { el: 'H', pos: [0.34,-0.22,-0.12] }
+            ], bonds: [[0,1],[0,2],[1,3]] },
+            CO2: { formula: "CO<sub>2</sub>", plain: "CO₂", atoms: { C: 1, O: 2 }, structure: [
+                { el: 'C', pos: [0,0,0] }, { el: 'O', pos: [-0.36,0,0] }, { el: 'O', pos: [0.36,0,0] }
+            ], bonds: [[0,1],[0,2]] },
+            NH3: { formula: "NH<sub>3</sub>", plain: "NH₃", atoms: { N: 1, H: 3 }, structure: [
+                { el: 'N', pos: [0,0.12,0] }, { el: 'H', pos: [-0.25,-0.14,0.18] }, { el: 'H', pos: [0.25,-0.14,0.18] }, { el: 'H', pos: [0,-0.14,-0.26] }
+            ], bonds: [[0,1],[0,2],[0,3]] },
+            SO2: { formula: "SO<sub>2</sub>", plain: "SO₂", atoms: { S: 1, O: 2 }, structure: [
+                { el: 'S', pos: [0,0.1,0] }, { el: 'O', pos: [-0.32,-0.16,0] }, { el: 'O', pos: [0.32,-0.16,0] }
+            ], bonds: [[0,1],[0,2]] },
+            SO3: { formula: "SO<sub>3</sub>", plain: "SO₃", atoms: { S: 1, O: 3 }, structure: [
+                { el: 'S', pos: [0,0,0] }, { el: 'O', pos: [0,0.36,0] }, { el: 'O', pos: [-0.31,-0.18,0] }, { el: 'O', pos: [0.31,-0.18,0] }
+            ], bonds: [[0,1],[0,2],[0,3]] },
+            Fe2O3: { formula: "Fe<sub>2</sub>O<sub>3</sub>", plain: "Fe₂O₃", atoms: { Fe: 2, O: 3 }, structure: [
+                { el: 'Fe', pos: [-0.30,0,0] }, { el: 'Fe', pos: [0.30,0,0] },
+                { el: 'O', pos: [0,0.32,0] }, { el: 'O', pos: [-0.30,-0.30,0.16] }, { el: 'O', pos: [0.30,-0.30,-0.16] }
+            ], bonds: [[0,2],[1,2],[0,3],[1,4]] },
+            Mn2O3: { formula: "Mn<sub>2</sub>O<sub>3</sub>", plain: "Mn₂O₃", atoms: { Mn: 2, O: 3 }, structure: [
+                { el: 'Mn', pos: [-0.30,0,0] }, { el: 'Mn', pos: [0.30,0,0] },
+                { el: 'O', pos: [0,0.32,0] }, { el: 'O', pos: [-0.30,-0.30,0.16] }, { el: 'O', pos: [0.30,-0.30,-0.16] }
+            ], bonds: [[0,2],[1,2],[0,3],[1,4]] },
+            Fe2S3: { formula: "Fe<sub>2</sub>S<sub>3</sub>", plain: "Fe₂S₃", atoms: { Fe: 2, S: 3 }, structure: [
+                { el: 'Fe', pos: [-0.32,0,0] }, { el: 'Fe', pos: [0.32,0,0] },
+                { el: 'S', pos: [0,0.35,0] }, { el: 'S', pos: [-0.32,-0.32,0.18] }, { el: 'S', pos: [0.32,-0.32,-0.18] }
+            ], bonds: [[0,2],[1,2],[0,3],[1,4]] },
+            KClO3: { formula: "KClO<sub>3</sub>", plain: "KClO₃", atoms: { K: 1, Cl: 1, O: 3 }, structure: [
+                { el: 'K', pos: [-0.45,0,0] }, { el: 'Cl', pos: [0.1,0,0] },
+                { el: 'O', pos: [0.3,0.3,0] }, { el: 'O', pos: [0.3,-0.22,0.22] }, { el: 'O', pos: [0.3,-0.22,-0.22] }
+            ], bonds: [[0,1],[1,2],[1,3],[1,4]] },
+            KCl: { formula: "KCl", plain: "KCl", atoms: { K: 1, Cl: 1 }, structure: [
+                { el: 'K', pos: [-0.25,0,0] }, { el: 'Cl', pos: [0.25,0,0] }
+            ], bonds: [[0,1]] },
+            C3H8: { formula: "C<sub>3</sub>H<sub>8</sub>", plain: "C₃H₈", atoms: { C: 3, H: 8 }, structure: [
+                { el: 'C', pos: [-0.36,0,0] }, { el: 'C', pos: [0,0.16,0] }, { el: 'C', pos: [0.36,0,0] },
+                { el: 'H', pos: [-0.56,0.16,0.16] }, { el: 'H', pos: [-0.56,-0.16,-0.16] }, { el: 'H', pos: [-0.36,0,-0.32] },
+                { el: 'H', pos: [0,0.44,0.16] }, { el: 'H', pos: [0,0.44,-0.16] },
+                { el: 'H', pos: [0.56,0.16,0.16] }, { el: 'H', pos: [0.56,-0.16,-0.16] }, { el: 'H', pos: [0.36,0,0.32] }
+            ], bonds: [[0,1],[1,2],[0,3],[0,4],[0,5],[1,6],[1,7],[2,8],[2,9],[2,10]] },
+            C2H6: { formula: "CH<sub>3</sub>-CH<sub>3</sub>", plain: "CH₃-CH₃", atoms: { C: 2, H: 6 }, structure: [
+                { el: 'C', pos: [-0.22,0,0] }, { el: 'C', pos: [0.22,0,0] },
+                { el: 'H', pos: [-0.42,0.22,0.12] }, { el: 'H', pos: [-0.42,-0.22,0.12] }, { el: 'H', pos: [-0.42,0,-0.26] },
+                { el: 'H', pos: [0.42,0.22,-0.12] }, { el: 'H', pos: [0.42,-0.22,-0.12] }, { el: 'H', pos: [0.42,0,0.26] }
+            ], bonds: [[0,1],[0,2],[0,3],[0,4],[1,5],[1,6],[1,7]] },
+            CH3OH: { formula: "CH<sub>3</sub>OH", plain: "CH₃OH", atoms: { C: 1, H: 4, O: 1 }, structure: [
+                { el: 'C', pos: [-0.2,0,0] }, { el: 'O', pos: [0.22,0.06,0] },
+                { el: 'H', pos: [-0.4,0.22,0.14] }, { el: 'H', pos: [-0.4,-0.22,0.14] }, { el: 'H', pos: [-0.4,0,-0.26] },
+                { el: 'H', pos: [0.42,-0.16,0] }
+            ], bonds: [[0,1],[0,2],[0,3],[0,4],[1,5]] },
+            H3PO4: { formula: "H<sub>3</sub>PO<sub>4</sub>", plain: "H₃PO₄", atoms: { H: 3, P: 1, O: 4 }, structure: [
+                { el: 'P', pos: [0,0,0] },
+                { el: 'O', pos: [0,0.34,0] }, { el: 'O', pos: [-0.32,-0.14,0.14] }, { el: 'O', pos: [0.32,-0.14,0.14] }, { el: 'O', pos: [0,-0.14,-0.32] },
+                { el: 'H', pos: [-0.52,-0.24,0.2] }, { el: 'H', pos: [0.52,-0.24,0.2] }, { el: 'H', pos: [0,-0.24,-0.52] }
+            ], bonds: [[0,1],[0,2],[0,3],[0,4],[2,5],[3,6],[4,7]] },
+            CaOH2: { formula: "Ca(OH)<sub>2</sub>", plain: "Ca(OH)₂", atoms: { Ca: 1, O: 2, H: 2 }, structure: [
+                { el: 'Ca', pos: [0,0,0] },
+                { el: 'O', pos: [-0.38,0,0] }, { el: 'O', pos: [0.38,0,0] },
+                { el: 'H', pos: [-0.62,0.18,0] }, { el: 'H', pos: [0.62,-0.18,0] }
+            ], bonds: [[0,1],[0,2],[1,3],[2,4]] },
+            Ca3PO42: { formula: "Ca<sub>3</sub>(PO<sub>4</sub>)<sub>2</sub>", plain: "Ca₃(PO₄)₂", atoms: { Ca: 3, P: 2, O: 8 }, structure: [
+                { el: 'Ca', pos: [0,0.38,0] }, { el: 'Ca', pos: [-0.45,-0.32,0] }, { el: 'Ca', pos: [0.45,-0.32,0] },
+                { el: 'P', pos: [-0.36,0.06,0.15] }, { el: 'P', pos: [0.36,0.06,-0.15] },
+                { el: 'O', pos: [-0.58,0.24,0.22] }, { el: 'O', pos: [-0.18,0.22,0.28] }, { el: 'O', pos: [-0.55,-0.12,0.25] }, { el: 'O', pos: [-0.22,-0.12,0.05] },
+                { el: 'O', pos: [0.58,0.24,-0.22] }, { el: 'O', pos: [0.18,0.22,-0.28] }, { el: 'O', pos: [0.55,-0.12,-0.25] }, { el: 'O', pos: [0.22,-0.12,-0.05] }
+            ], bonds: [[3,5],[3,6],[3,7],[3,8],[4,9],[4,10],[4,11],[4,12]] }
+        };
+
+        function makeTerm(key, sol) {
+            var base = SPECIES[key];
+            return {
+                formula: base.formula,
+                plain: base.plain,
+                atoms: base.atoms,
+                structure: base.structure,
+                bonds: base.bonds,
+                coeff: 1,
+                solution: sol
+            };
+        }
+
+        var REACTIONS = [
+            // Ejemplos iniciales
+            { reactants: [makeTerm('Fe', 4), makeTerm('O2', 3)], products: [makeTerm('Fe2O3', 2)] },
+            { reactants: [makeTerm('C3H8', 1), makeTerm('O2', 5)], products: [makeTerm('CO2', 3), makeTerm('H2O', 4)] },
+            // Actividades a - i
+            { reactants: [makeTerm('Mn', 4), makeTerm('O2', 3)], products: [makeTerm('Mn2O3', 2)] }, // a)
+            { reactants: [makeTerm('KClO3', 2)], products: [makeTerm('KCl', 2), makeTerm('O2', 3)] }, // b)
+            { reactants: [makeTerm('SO2', 2)], products: [makeTerm('O2', 1), makeTerm('SO3', 2)] }, // c)
+            { reactants: [makeTerm('C2H6', 2), makeTerm('O2', 7)], products: [makeTerm('CO2', 4), makeTerm('H2O', 6)] }, // d)
+            { reactants: [makeTerm('CO2', 2), makeTerm('H2O', 4)], products: [makeTerm('CH3OH', 2), makeTerm('O2', 3)] }, // e)
+            { reactants: [makeTerm('H3PO4', 2), makeTerm('CaOH2', 3)], products: [makeTerm('Ca3PO42', 1), makeTerm('H2O', 6)] }, // f)
+            { reactants: [makeTerm('Fe', 2), makeTerm('S', 3)], products: [makeTerm('Fe2S3', 1)] }, // g)
+            { reactants: [makeTerm('N2', 1), makeTerm('H2', 3)], products: [makeTerm('NH3', 2)] }, // h)
+            { reactants: [makeTerm('H2O2', 2)], products: [makeTerm('H2O', 2), makeTerm('O2', 1)] } // i)
+        ];
+
+        var currentIdx = 0;
+        var targetAngle = 0;
+
+        var scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f172a);
+        var camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+
+        var renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        var camRadius = 18.0;
+        var camTheta = 0;
+        var camPhi = 1.18;
+        var isDragging = false;
+        var prevMouse = { x: 0, y: 0 };
+
+        function updateCameraPosition() {
+            camera.position.x = camRadius * Math.sin(camPhi) * Math.sin(camTheta);
+            camera.position.y = camRadius * Math.cos(camPhi) + 0.8;
+            camera.position.z = camRadius * Math.sin(camPhi) * Math.cos(camTheta);
+            camera.lookAt(0, 0.8, 0);
+        }
+        updateCameraPosition();
+
+        var domEl = renderer.domElement;
+        domEl.addEventListener('mousedown', function(e) {
+            isDragging = true;
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mouseup', function() { isDragging = false; });
+        window.addEventListener('mousemove', function(e) {
+            if (!isDragging) return;
+            var dx = e.clientX - prevMouse.x;
+            var dy = e.clientY - prevMouse.y;
+            camTheta -= dx * 0.008;
+            camPhi = Math.max(0.3, Math.min(1.5, camPhi - dy * 0.008));
+            prevMouse = { x: e.clientX, y: e.clientY };
+            updateCameraPosition();
+        });
+        domEl.addEventListener('wheel', function(e) {
+            e.preventDefault();
+            camRadius = Math.max(8, Math.min(32, camRadius + e.deltaY * 0.01));
+            updateCameraPosition();
+        }, { passive: false });
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+        var dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight.position.set(5, 14, 9);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        var floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(50, 50),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.y = -2.5;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        var scaleGroup = new THREE.Group();
+        scene.add(scaleGroup);
+
+        var baseMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.9, 1.3, 0.4, 32),
+            new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.3 })
+        );
+        baseMesh.position.y = -2.3;
+        scaleGroup.add(baseMesh);
+
+        var pillarMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.22, 3.8, 24),
+            new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.7, roughness: 0.2 })
+        );
+        pillarMesh.position.y = -0.4;
+        scaleGroup.add(pillarMesh);
+
+        var beamGroup = new THREE.Group();
+        beamGroup.position.y = 1.5;
+        scaleGroup.add(beamGroup);
+
+        var beamMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(8.8, 0.2, 0.3),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.5, roughness: 0.2 })
+        );
+        beamGroup.add(beamMesh);
+
+        // Cartel flotante 3D encima de la balanza
+        var bannerCanvas = document.createElement('canvas');
+        bannerCanvas.width = 1280;
+        bannerCanvas.height = 256;
+        var bannerCtx = bannerCanvas.getContext('2d');
+        var bannerTexture = new THREE.CanvasTexture(bannerCanvas);
+        var bannerMaterial = new THREE.SpriteMaterial({ map: bannerTexture, transparent: true });
+        var bannerSprite = new THREE.Sprite(bannerMaterial);
+        bannerSprite.position.set(0, 3.7, 0);
+        bannerSprite.scale.set(11.0, 2.2, 1);
+        bannerSprite.visible = false;
+        scaleGroup.add(bannerSprite);
+
+        function updateBannerText(equationStr, massStr) {
+            bannerCtx.clearRect(0, 0, bannerCanvas.width, bannerCanvas.height);
+
+            var x = 24, y = 24, w = 1232, h = 208, r = 28;
+            bannerCtx.fillStyle = 'rgba(6, 78, 59, 0.94)';
+            bannerCtx.strokeStyle = '#10b981';
+            bannerCtx.lineWidth = 6;
+            bannerCtx.beginPath();
+            bannerCtx.moveTo(x + r, y);
+            bannerCtx.lineTo(x + w - r, y);
+            bannerCtx.quadraticCurveTo(x + w, y, x + w, y + r);
+            bannerCtx.lineTo(x + w, y + h - r);
+            bannerCtx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            bannerCtx.lineTo(x + r, y + h);
+            bannerCtx.quadraticCurveTo(x, y + h, x, y + h - r);
+            bannerCtx.lineTo(x, y + r);
+            bannerCtx.quadraticCurveTo(x, y, x + r, y);
+            bannerCtx.closePath();
+            bannerCtx.fill();
+            bannerCtx.stroke();
+
+            bannerCtx.fillStyle = '#6ee7b7';
+            bannerCtx.font = 'bold 26px Segoe UI, Arial, sans-serif';
+            bannerCtx.textAlign = 'center';
+            bannerCtx.fillText('REACCIÓN AJUSTADA (' + massStr + ')', 640, 74);
+
+            // Ajustar tamaño de letra si la ecuación es larga
+            var fontSize = equationStr.length > 34 ? 42 : 52;
+            bannerCtx.fillStyle = '#ffffff';
+            bannerCtx.font = 'bold ' + fontSize + 'px Segoe UI, Arial, sans-serif';
+            bannerCtx.fillText(equationStr, 640, 165);
+
+            bannerTexture.needsUpdate = true;
+            bannerSprite.visible = true;
+        }
+
+        var leftPanPivot = new THREE.Group();
+        leftPanPivot.position.set(-4.1, 0, 0);
+        beamGroup.add(leftPanPivot);
+
+        var rightPanPivot = new THREE.Group();
+        rightPanPivot.position.set(4.1, 0, 0);
+        beamGroup.add(rightPanPivot);
+
+        function createPan(pivot, colorHex) {
+            var rod = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.05, 0.05, 1.2, 12),
+                new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
+            );
+            rod.position.y = -0.6;
+            pivot.add(rod);
+
+            var plate = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.8, 2.4, 0.15, 36),
+                new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4 })
+            );
+            plate.position.y = -1.2;
+            plate.receiveShadow = true;
+            pivot.add(plate);
+
+            var moleculesContainer = new THREE.Group();
+            moleculesContainer.position.y = -1.0;
+            pivot.add(moleculesContainer);
+            return moleculesContainer;
+        }
+
+        var leftMolecules = createPan(leftPanPivot, 0x1d4ed8);
+        var rightMolecules = createPan(rightPanPivot, 0x047857);
+
+        var bondMaterial = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4 });
+        var upVec = new THREE.Vector3(0, 1, 0);
+
+        function buildMoleculeMesh(species) {
+            var group = new THREE.Group();
+            var atomPositions = [];
+
+            species.structure.forEach(function(atom) {
+                var info = ATOM_DATA[atom.el];
+                var mesh = new THREE.Mesh(
+                    new THREE.SphereGeometry(info.radius, 18, 18),
+                    new THREE.MeshStandardMaterial({ color: info.color, roughness: 0.25, metalness: 0.1 })
+                );
+                var pos = new THREE.Vector3(atom.pos[0], atom.pos[1], atom.pos[2]);
+                mesh.position.copy(pos);
+                mesh.castShadow = true;
+                group.add(mesh);
+                atomPositions.push(pos);
+            });
+
+            if (species.bonds && species.bonds.length > 0) {
+                species.bonds.forEach(function(pair) {
+                    var pA = atomPositions[pair[0]];
+                    var pB = atomPositions[pair[1]];
+                    var dist = pA.distanceTo(pB);
+                    if (dist > 0.001) {
+                        var cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, dist, 8), bondMaterial);
+                        cyl.position.copy(pA).add(pB).multiplyScalar(0.5);
+                        var dir = new THREE.Vector3().subVectors(pB, pA).normalize();
+                        cyl.quaternion.setFromUnitVectors(upVec, dir);
+                        group.add(cyl);
+                    }
+                });
+            }
+
+            return group;
+        }
+
+        function populatePan(container, speciesList) {
+            while(container.children.length > 0) {
+                container.remove(container.children[0]);
+            }
+            var allMols = [];
+            speciesList.forEach(function(sp) {
+                for(var i = 0; i < sp.coeff; i++) {
+                    allMols.push(buildMoleculeMesh(sp));
+                }
+            });
+
+            var cols = 3;
+            var spacingXZ = 1.65;
+            var spacingY = 1.35;
+
+            allMols.forEach(function(mol, idx) {
+                var layer = Math.floor(idx / 9);
+                var rem = idx % 9;
+                var r = Math.floor(rem / cols) - 1;
+                var c = (rem % cols) - 1;
+                mol.position.set(c * spacingXZ, 0.45 + layer * spacingY, r * spacingXZ);
+                container.add(mol);
+            });
+        }
+
+        function formatEquationString(rx) {
+            var leftSide = rx.reactants.map(function(sp) { return (sp.coeff > 1 ? sp.coeff + ' ' : '') + sp.plain; }).join(' + ');
+            var rightSide = rx.products.map(function(sp) { return (sp.coeff > 1 ? sp.coeff + ' ' : '') + sp.plain; }).join(' + ');
+            return leftSide + '  →  ' + rightSide;
+        }
+
+        function updateSimulation() {
+            var rx = REACTIONS[currentIdx];
+            populatePan(leftMolecules, rx.reactants);
+            populatePan(rightMolecules, rx.products);
+
+            var rAtoms = {};
+            var pAtoms = {};
+            var rMass = 0;
+            var pMass = 0;
+
+            rx.reactants.forEach(function(sp) {
+                Object.keys(sp.atoms).forEach(function(el) {
+                    var count = sp.atoms[el];
+                    rAtoms[el] = (rAtoms[el] || 0) + count * sp.coeff;
+                    rMass += count * sp.coeff * ATOM_DATA[el].mass;
+                });
+            });
+            rx.products.forEach(function(sp) {
+                Object.keys(sp.atoms).forEach(function(el) {
+                    var count = sp.atoms[el];
+                    pAtoms[el] = (pAtoms[el] || 0) + count * sp.coeff;
+                    pMass += count * sp.coeff * ATOM_DATA[el].mass;
+                });
+            });
+
+            var allKeys = Object.keys(rAtoms).concat(Object.keys(pAtoms));
+            var elements = allKeys.filter(function(item, pos) { return allKeys.indexOf(item) === pos; });
+
+            var tbody = document.getElementById('atom-counts');
+            tbody.innerHTML = '';
+            var isBalanced = true;
+
+            elements.forEach(function(el) {
+                var rc = rAtoms[el] || 0;
+                var pc = pAtoms[el] || 0;
+                if (rc !== pc) isBalanced = false;
+                var tr = document.createElement('tr');
+                tr.innerHTML = '<td><b>' + el + '</b></td><td style="color:' + (rc===pc?'#34d399':'#f87171') + '">' + rc + '</td><td style="color:' + (rc===pc?'#34d399':'#f87171') + '">' + pc + '</td>';
+                tbody.appendChild(tr);
+            });
+
+            var massRow = document.createElement('tr');
+            massRow.innerHTML = '<td><b>Masa (g/mol)</b></td><td>' + rMass.toFixed(1) + '</td><td>' + pMass.toFixed(1) + '</td>';
+            tbody.appendChild(massRow);
+
+            var statusBox = document.getElementById('status-box');
+            if (isBalanced) {
+                statusBox.className = 'status-box balanced';
+                statusBox.textContent = 'Ecuación ajustada! Masa conservada (' + rMass.toFixed(1) + ' g)';
+                targetAngle = 0;
+                updateBannerText(formatEquationString(rx), rMass.toFixed(1) + ' g');
+            } else {
+                statusBox.className = 'status-box unbalanced';
+                statusBox.textContent = 'Desequilibrada: revisa los átomos';
+                var diff = (rMass - pMass) / 180;
+                targetAngle = Math.max(-0.26, Math.min(0.26, diff));
+                bannerSprite.visible = false;
+            }
+        }
+
+        function renderControls() {
+            var rx = REACTIONS[currentIdx];
+            var container = document.getElementById('controls-container');
+            container.innerHTML = '';
+
+            function buildGroup(list, label) {
+                var title = document.createElement('div');
+                title.style.fontSize = '0.75rem';
+                title.style.color = '#94a3b8';
+                title.style.margin = '5px 0 3px 0';
+                title.textContent = label;
+                container.appendChild(title);
+
+                list.forEach(function(sp) {
+                    var row = document.createElement('div');
+                    row.className = 'coeff-row';
+                    row.innerHTML = '<span><b>' + sp.formula + '</b></span>';
+                    var ctrl = document.createElement('div');
+                    ctrl.className = 'coeff-controls';
+
+                    var btnMinus = document.createElement('button');
+                    btnMinus.className = 'btn-mini';
+                    btnMinus.textContent = '-';
+                    btnMinus.onclick = function() { if (sp.coeff > 1) { sp.coeff--; numSpan.textContent = sp.coeff; updateSimulation(); } };
+
+                    var numSpan = document.createElement('span');
+                    numSpan.style.minWidth = '18px';
+                    numSpan.style.textAlign = 'center';
+                    numSpan.style.fontWeight = 'bold';
+                    numSpan.textContent = sp.coeff;
+
+                    var btnPlus = document.createElement('button');
+                    btnPlus.className = 'btn-mini';
+                    btnPlus.textContent = '+';
+                    btnPlus.onclick = function() { if (sp.coeff < 15) { sp.coeff++; numSpan.textContent = sp.coeff; updateSimulation(); } };
+
+                    ctrl.appendChild(btnMinus);
+                    ctrl.appendChild(numSpan);
+                    ctrl.appendChild(btnPlus);
+                    row.appendChild(ctrl);
+                    container.appendChild(row);
+                });
+            }
+
+            buildGroup(rx.reactants, 'REACTIVOS (Platillo Izquierdo)');
+            buildGroup(rx.products, 'PRODUCTOS (Platillo Derecho)');
+        }
+
+        document.getElementById('reaction-select').addEventListener('change', function(e) {
+            currentIdx = parseInt(e.target.value, 10);
+            renderControls();
+            updateSimulation();
+        });
+
+        document.getElementById('btn-auto').addEventListener('click', function() {
+            var rx = REACTIONS[currentIdx];
+            rx.reactants.forEach(function(sp) { sp.coeff = sp.solution; });
+            rx.products.forEach(function(sp) { sp.coeff = sp.solution; });
+            renderControls();
+            updateSimulation();
+        });
+
+        renderControls();
+        updateSimulation();
+
+        var clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            var t = clock.getElapsedTime();
+
+            beamGroup.rotation.z += (targetAngle - beamGroup.rotation.z) * 0.08;
+            leftPanPivot.rotation.z = -beamGroup.rotation.z;
+            rightPanPivot.rotation.z = -beamGroup.rotation.z;
+
+            if (bannerSprite.visible) {
+                bannerSprite.position.y = 3.7 + Math.sin(t * 2.5) * 0.08;
+            }
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', function() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
