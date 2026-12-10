@@ -233,7 +233,7 @@
 
         var camRadius = 18.0;
         var camTheta = 0;
-        var camPhi = 1.18;
+        var camPhi = 0.92;
         var isDragging = false;
         var prevMouse = { x: 0, y: 0 };
 
@@ -439,15 +439,21 @@
                 }
             });
 
-            var cols = 3;
             var spacingXZ = 1.65;
             var spacingY = 1.35;
+
+            // Priorizar la fila delantera (r = 1 -> Z = +1.65) para quedar delante de la varilla central (Z = 0)
+            var offsets = [
+                [1, -1], [1, 1], [1, 0],     // 1.º Fila delantera (Z = +1.65)
+                [0, -1], [0, 1], [0, 0],     // 2.º Fila central (Z = 0, evitando el centro al principio)
+                [-1, -1], [-1, 1], [-1, 0]   // 3.º Fila trasera (Z = -1.65)
+            ];
 
             allMols.forEach(function(mol, idx) {
                 var layer = Math.floor(idx / 9);
                 var rem = idx % 9;
-                var r = Math.floor(rem / cols) - 1;
-                var c = (rem % cols) - 1;
+                var r = offsets[rem][0];
+                var c = offsets[rem][1];
                 mol.position.set(c * spacingXZ, 0.45 + layer * spacingY, r * spacingXZ);
                 container.add(mol);
             });
